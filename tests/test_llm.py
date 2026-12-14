@@ -120,3 +120,49 @@ def test_gemini_client_parses_success():
         return out
 
     assert asyncio.run(run()) == {"body": "ok", "rationale": "r"}
+
+
+def test_gemini_client_retries_transient_503():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) < 3:
+            return httpx.Response(503, json={"error": {"status": "UNAVAILABLE"}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"body": "ok"}'}}]})
+
+    async def run():
+        client = GeminiClient(api_key="k", base_url="https://x/", model="m", retries=2)
+        client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            return await client.chat_json("s", "u")
+        finally:
+            await client.aclose()
+
+    assert asyncio.run(run()) == {"body": "ok"}
+    assert len(calls) == 3
+
+
+def test_gemini_client_gives_up_after_retries():
+    def handler(request):
+        return httpx.Response(503, json={"error": {"status": "UNAVAILABLE"}})
+
+    async def run():
+        client = GeminiClient(api_key="k", base_url="https://x/", model="m", retries=1)
+        client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        try:
+            await client.chat_json("s", "u")
+        finally:
+            await client.aclose()
+
+    with pytest.raises(LLMUnavailable, match="503"):
+        asyncio.run(run())
+
+
+def test_rewrite_that_drops_a_figure_is_rejected():
+    from vera.validate import lost_numbers
+
+    t = "2,189 people viewed your profile and 26 called. Views are down 8% this week. Reply YES."
+    assert lost_numbers(t, "2,189 logon ne profile dekha, 26 calls aaye, views thode down hain. Reply YES.") == ["8"]
+    assert lost_numbers(t, "Views are down 8% this week: 2189 viewed, 26 called. Reply YES.") == []
+    assert lost_numbers("Last visit 1 Apr, 3 posts.", "Last visit in April.") == []

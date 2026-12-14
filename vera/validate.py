@@ -79,3 +79,25 @@ def check(
                 continue
             issues.append(f"number not found in context: {tok}")
     return issues
+
+
+_SALIENT_RE = re.compile(r"(₹\s?)?(\d[\d,]*(?:\.\d+)?)(\s?%)?")
+
+
+def _salient_numbers(text: str) -> set[str]:
+    out = set()
+    for m in _SALIENT_RE.finditer(text):
+        raw = m.group(2).replace(",", "").rstrip(".")
+        try:
+            v = float(raw)
+        except ValueError:
+            continue
+        # Small bare counts ("3 posts", "1 Apr") get reworded legitimately; money and percentages don't.
+        if v > 12 or m.group(1) or m.group(3):
+            out.add(_canon(v))
+    return out
+
+
+def lost_numbers(original: str, rewrite: str) -> list[str]:
+    """Specific figures from the verified draft that a rewrite dropped (specificity must not regress)."""
+    return sorted(_salient_numbers(original) - _salient_numbers(rewrite))

@@ -14,7 +14,7 @@ from typing import Any, Awaitable, Callable
 from . import templates
 from .facts import Facts, parse_now
 from .templates import Draft
-from .validate import check, known_numbers
+from .validate import check, known_numbers, lost_numbers
 
 log = logging.getLogger("vera.composer")
 
@@ -76,12 +76,15 @@ class Composer:
         try:
             improved = await asyncio.wait_for(self.rewriter(draft, facts), timeout=timeout_s)
         except Exception as exc:  # noqa: BLE001 - any LLM failure keeps the template
-            log.warning("LLM rewrite failed for %s: %s", draft.trigger_id, exc)
+            log.warning("LLM rewrite failed for %s: %r", draft.trigger_id, exc)
             return draft
         if improved is None:
             return draft
         allowed = known_numbers(category, merchant, trigger, customer, facts.sheet(), draft.body)
         issues = check(improved.body, category, allowed_numbers=allowed, slot_flow=bool(draft.plan.slots))
+        dropped = lost_numbers(draft.body, improved.body)
+        if dropped:
+            issues.append(f"dropped figures from the draft: {', '.join(dropped)}")
         if issues:
             log.info("LLM draft rejected for %s: %s", draft.trigger_id, issues)
             return draft

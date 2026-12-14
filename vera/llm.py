@@ -71,6 +71,7 @@ class GeminiClient:
         rpm: int = 14,
         timeout_s: float = 8.0,
         reasoning_effort: str = "",
+        retries: int = 2,
     ) -> None:
         self.api_key = api_key
         self.base_url = base_url.rstrip("/") + "/"
@@ -78,6 +79,7 @@ class GeminiClient:
         self.limiter = RateLimiter(rpm)
         self.timeout_s = timeout_s
         self.reasoning_effort = reasoning_effort
+        self.retries = max(0, retries)  # for transient 5xx ("model overloaded") only
         self._cooldown_until = 0.0
         self._json_mode = True
         self._model_lock = asyncio.Lock()
@@ -124,10 +126,7 @@ class GeminiClient:
             payload["response_format"] = {"type": "json_object"}
         if self.reasoning_effort:
             payload["reasoning_effort"] = self.reasoning_effort
-        try:
-            r = await self._http.post(self.base_url + "chat/completions", headers=self._headers(), json=payload)
-        except httpx.HTTPError as exc:
-            raise LLMUnavailable(f"network error: {exc}") from exc
+        r = await self._post_with_retry(payload)
         if r.status_code == 429:
             retry = r.headers.get("retry-after")
             self._cooldown_until = time.monotonic() + (float(retry) if retry and retry.isdigit() else 60)
@@ -146,6 +145,26 @@ class GeminiClient:
         except (KeyError, IndexError, ValueError) as exc:
             raise LLMUnavailable(f"unexpected response shape: {exc}") from exc
         return parse_json_object(content)
+
+    async def _post_with_retry(self, payload: dict[str, Any]) -> httpx.Response:
+        """POST, retrying transient overload (500/502/503/504) with a short backoff.
+
+        Callers wrap this in their own deadline, so on the live path a slow retry just
+        means the template wins; offline (submission generation) the retries pay off.
+        """
+        for attempt in range(self.retries + 1):
+            try:
+                r = await self._http.post(self.base_url + "chat/completions", headers=self._headers(), json=payload)
+            except httpx.HTTPError as exc:
+                if attempt == self.retries:
+                    raise LLMUnavailable(f"network error: {exc}") from exc
+            else:
+                if r.status_code not in (500, 502, 503, 504) or attempt == self.retries:
+                    return r
+                log.info("LLM %s (attempt %d); retrying", r.status_code, attempt + 1)
+            await asyncio.sleep(0.75 * 2**attempt)
+            await self.limiter.acquire()  # a retry is still a request against the quota
+        raise AssertionError("unreachable")
 
     async def aclose(self) -> None:
         await self._http.aclose()

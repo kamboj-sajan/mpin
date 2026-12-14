@@ -17,7 +17,7 @@ from .conversations import Conversation
 from .facts import Facts
 from .llm import GeminiClient, LLMUnavailable
 from .replies import is_qualifying, send
-from .templates import Draft
+from .templates import Draft, split_sentences
 from .validate import check, known_numbers
 
 VOICE_NOTES = {
@@ -32,7 +32,7 @@ COMPOSE_SYSTEM = """You write WhatsApp messages for Vera, magicpin's assistant f
 
 You get a VERIFIED DRAFT plus the only facts you may use. Rewrite the draft so it is sharper, warmer and more natural for this exact reader. Rules:
 1. Use ONLY facts, names, numbers, dates and offers that appear in the draft or the FACTS. Never invent statistics, prices, slots, competitor names, research or outcomes. If unsure, leave it out.
-2. Keep every specific number/date/source the draft uses that makes it verifiable.
+2. Keep EVERY number, percentage, rupee amount, date and source the draft uses, written the same way. Dropping or blurring one ("down 8%" -> "down a bit") makes the rewrite unusable. Keep reassurances the draft gives (e.g. "no commitment").
 3. Keep the SAME single call to action as the draft, as the LAST sentence (same offer, same reply keyword such as YES / 1 or 2 / CONFIRM). Never add a second ask.
 4. No URLs. No preamble ("I hope you're well"), no self-introduction, no hype, no ALL CAPS words except the reply keyword.
 5. Voice: {voice}
@@ -112,7 +112,7 @@ def make_rewriter(client: GeminiClient):
         body = str(out.get("body", "")).strip()
         if not body or not _keeps_cta(draft, body):
             return None
-        sentences = re.split(r"(?<=[.!?])\s+", body.replace("\n", " "))
+        sentences = split_sentences(body)
         params = [draft.template_params[0], (sentences[1] if len(sentences) > 2 else sentences[0])[:240], sentences[-1][:240]]
         rationale = str(out.get("rationale") or draft.rationale).strip()
         return dataclasses.replace(draft, body=body, rationale=rationale, template_params=params, source="llm")
