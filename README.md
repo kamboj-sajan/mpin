@@ -2,6 +2,8 @@
 
 A Python/FastAPI bot for the magicpin Vera challenge. It takes the four contexts (category, merchant, trigger, optional customer), decides what to send, writes the WhatsApp message, and handles the merchant's or customer's replies.
 
+**Live:** https://web-production-54b1fa23.up.railway.app (endpoints under `/v1/*`)
+
 ## Approach
 
 **Templates first, LLM second.** Each trigger kind (`research_digest`, `perf_dip`, `recall_due`, `active_planning_intent`, …) has its own builder in `vera/templates.py`. The builders work from a fact sheet (`vera/facts.py`) that pulls in the merchant's real numbers, offers, peer stats, review themes, conversation history and the customer's language. That gives a specific, grounded draft every time, even with no network.
@@ -9,9 +11,10 @@ A Python/FastAPI bot for the magicpin Vera challenge. It takes the four contexts
 If a `GEMINI_API_KEY` is set, Gemini Flash-Lite (free tier) rewrites each draft for tone and flow. A rewrite is used only if it:
 - uses no number that isn't in the contexts;
 - uses no taboo words, URLs or extra asks;
-- keeps the call to action (YES/CONFIRM or every booking slot).
+- keeps the call to action (YES/CONFIRM or every booking slot);
+- keeps every figure the template used, so a rewrite can't make a message less specific.
 
-Otherwise the template stands. Timeouts and 429s fall back the same way, so the bot never misses the judge's deadline.
+Otherwise the template stands. Timeouts, 429s and Gemini overloads (5xx, retried briefly) fall back the same way, so the bot never misses the judge's deadline.
 
 **Replies** (`vera/replies.py`) run through a rule-based classifier (`vera/classify.py`):
 
@@ -39,6 +42,15 @@ The reply follows the language the person writes in (English / Hinglish).
 - **Strict number check.** It can reject a good rewrite that rounds a figure. Losing some polish is better than inventing a statistic.
 - **In-memory state.** Run a single worker. A restart loses context, and the judge re-pushes it anyway.
 - **Same-version context push returns 409**, matching the reference skeleton.
+- **Restraint over volume.** One message per merchant per tick; held triggers go out on a later tick.
+
+## What additional context would have helped most
+
+1. **Real merchant replies, labelled** (engaged / auto-reply / opt-out / curveball). The reply classifier is hand-written rules; a few hundred real Hinglish replies would tune it far better.
+2. **Outcome data per message type and category**: which triggers actually got replies or bookings. The bot ranks triggers by urgency only; reply rates would let it pick the message most likely to land.
+3. **The approved WhatsApp template list.** The bot invents template names and parameters for the first outbound message; the real approved set would make those exact.
+4. **Locality-level peer benchmarks and competitor details.** Most comparisons fall back to category-wide averages, which is less persuasive than "clinics within 2 km".
+5. **One definitive timing spec.** The docs give 30s, 15s and 10s limits for tick/reply; the bot budgets 9s to be safe, which leaves the LLM less time than it could have.
 
 ## Run
 
@@ -85,21 +97,3 @@ from conversation_handlers import respond     # respond(state, message) -> {"act
 | GET | `/v1/healthz` | Liveness and context counts. |
 | GET | `/v1/metadata` | Team and model info. |
 | POST | `/v1/teardown` | Clears all state. |
-
-## Layout
-
-```
-bot.py                     compose() + app export
-conversation_handlers.py   respond() for multi-turn
-vera/app.py                FastAPI routes
-vera/store.py              versioned context store
-vera/facts.py              fact sheet built from the contexts
-vera/templates.py          per-trigger message builders
-vera/validate.py           taboo / URL / invented-number checks
-vera/composer.py           template → LLM rewrite → validate, with cache
-vera/tick.py               trigger selection and dispatch
-vera/classify.py           reply intent classifier
-vera/replies.py            reply state machine
-vera/llm.py, prompts.py    Gemini client and prompts
-scripts/make_submission.py submission.jsonl generator
-```
