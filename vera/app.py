@@ -118,7 +118,7 @@ def create_app(use_llm: bool | None = None) -> FastAPI:
             content={"accepted": False, "reason": reason, "details": str(exc.errors())[:500]},
         )
 
-    @app.get("/", include_in_schema=False)
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     async def root():
         return {
             "service": "mpin — Vera merchant-engagement bot",
@@ -129,7 +129,7 @@ def create_app(use_llm: bool | None = None) -> FastAPI:
             },
         }
 
-    @app.get("/v1/healthz")
+    @app.api_route("/v1/healthz", methods=["GET", "HEAD"])  # HEAD for uptime monitors
     async def healthz():
         return {
             "status": "ok",

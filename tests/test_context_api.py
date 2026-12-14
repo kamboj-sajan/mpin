@@ -64,3 +64,8 @@ def test_teardown_wipes_state(loaded_client):
 def test_root_lists_endpoints(client):
     r = client.get("/")
     assert r.status_code == 200 and "/v1/tick" in r.json()["endpoints"]["POST"]
+
+
+def test_healthz_answers_head_for_uptime_monitors(client):
+    assert client.head("/v1/healthz").status_code == 200
+    assert client.head("/").status_code == 200
