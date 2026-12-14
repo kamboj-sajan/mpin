@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 
+GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
 
 def _env_bool(name: str, default: bool) -> bool:
     raw = os.getenv(name)
@@ -20,21 +22,21 @@ def _env_float(name: str, default: float) -> float:
         return default
 
 
+def _api_key() -> str:
+    return os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or os.getenv("VERA_LLM_API_KEY") or ""
+
+
 @dataclass(frozen=True)
 class Settings:
-    # LLM
-    model: str = field(default_factory=lambda: os.getenv("VERA_MODEL", "claude-opus-5-5"))
-    effort: str = field(default_factory=lambda: os.getenv("VERA_EFFORT", "low"))
+    # LLM: Gemini free tier through its OpenAI-compatible endpoint.
+    llm_api_key: str = field(default_factory=_api_key)
+    llm_base_url: str = field(default_factory=lambda: os.getenv("VERA_LLM_BASE_URL", GEMINI_OPENAI_BASE))
+    # "auto" picks the newest stable Flash-Lite model the key can see.
+    llm_model: str = field(default_factory=lambda: os.getenv("VERA_LLM_MODEL", "auto"))
+    llm_rpm: int = field(default_factory=lambda: int(_env_float("VERA_LLM_RPM", 14)))
     llm_timeout_s: float = field(default_factory=lambda: _env_float("VERA_LLM_TIMEOUT", 8.0))
-    llm_concurrency: int = field(default_factory=lambda: int(_env_float("VERA_LLM_CONCURRENCY", 8)))
-    use_fallbacks: bool = field(default_factory=lambda: _env_bool("VERA_LLM_FALLBACKS", True))
-    # LLM is used only when explicitly enabled or when credentials are present.
-    use_llm: bool = field(
-        default_factory=lambda: _env_bool(
-            "VERA_USE_LLM",
-            bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN")),
-        )
-    )
+    llm_reasoning_effort: str = field(default_factory=lambda: os.getenv("VERA_LLM_REASONING_EFFORT", ""))
+    use_llm: bool = field(default_factory=lambda: _env_bool("VERA_USE_LLM", bool(_api_key())))
     # Overall budget for /v1/tick and /v1/reply (the judge allows 10-30s).
     request_budget_s: float = field(default_factory=lambda: _env_float("VERA_REQUEST_BUDGET", 9.0))
 

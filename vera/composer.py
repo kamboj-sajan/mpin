@@ -47,6 +47,7 @@ class Composer:
         now: str | None = None,
         *,
         cache_key: tuple | None = None,
+        timeout_s: float | None = None,
     ) -> Draft:
         if cache_key is not None and cache_key in self._cache:
             return self._cache[cache_key]
@@ -55,7 +56,7 @@ class Composer:
                 return await asyncio.shield(self._inflight[cache_key])
             except Exception:  # noqa: BLE001 - fall through to a fresh compose
                 pass
-        task = asyncio.ensure_future(self._compose(category, merchant, trigger, customer, now))
+        task = asyncio.ensure_future(self._compose(category, merchant, trigger, customer, now, timeout_s or self.timeout_s))
         if cache_key is not None:
             self._inflight[cache_key] = task
         try:
@@ -67,13 +68,13 @@ class Composer:
             self._cache[cache_key] = draft
         return draft
 
-    async def _compose(self, category, merchant, trigger, customer, now) -> Draft:
+    async def _compose(self, category, merchant, trigger, customer, now, timeout_s: float) -> Draft:
         draft = templates.build(category, merchant, trigger, customer, now)
         if self.rewriter is None:
             return draft
         facts = Facts(category=category or {}, merchant=merchant or {}, trigger=trigger, customer=customer, now=parse_now(now))
         try:
-            improved = await asyncio.wait_for(self.rewriter(draft, facts), timeout=self.timeout_s)
+            improved = await asyncio.wait_for(self.rewriter(draft, facts), timeout=timeout_s)
         except Exception as exc:  # noqa: BLE001 - any LLM failure keeps the template
             log.warning("LLM rewrite failed for %s: %s", draft.trigger_id, exc)
             return draft

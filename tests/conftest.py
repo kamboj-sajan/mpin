@@ -30,7 +30,7 @@ def dataset():
 
 @pytest.fixture
 def client():
-    return TestClient(create_app())
+    return TestClient(create_app(use_llm=False))
 
 
 @pytest.fixture

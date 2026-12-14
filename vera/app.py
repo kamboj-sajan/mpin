@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
 
@@ -15,6 +18,8 @@ from . import __version__
 from .composer import Composer
 from .config import settings
 from .conversations import ConversationBook
+from .llm import GeminiClient
+from .prompts import make_reply_responder, make_rewriter
 from .replies import ReplyEngine
 from .store import SCOPES, ContextStore, PutResult
 from .tick import TickEngine
@@ -56,8 +61,20 @@ class BotState:
         self.book = ConversationBook()
         self.composer = Composer(timeout_s=settings.llm_timeout_s)
         self.ticks = TickEngine(self.store, self.book, self.composer, budget_s=settings.request_budget_s)
-        self.replies = ReplyEngine(self.store, self.book)
+        self.replies = ReplyEngine(self.store, self.book, llm_timeout_s=settings.llm_timeout_s)
+        self.llm: GeminiClient | None = None
+        self._background: set[asyncio.Task] = set()
         self._ack = 0
+
+    def enable_llm(self, client: GeminiClient) -> None:
+        self.llm = client
+        self.composer.rewriter = make_rewriter(client)
+        self.replies.llm = make_reply_responder(client, self.store)
+
+    def spawn(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
 
     def next_ack(self, context_id: str, version: int) -> str:
         self._ack += 1
@@ -69,9 +86,28 @@ class BotState:
         self.composer.clear()
 
 
-def create_app() -> FastAPI:
-    app = FastAPI(title="Vera", version=__version__)
+def create_app(use_llm: bool | None = None) -> FastAPI:
     state = BotState()
+    llm_on = settings.use_llm if use_llm is None else use_llm
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if llm_on and settings.llm_api_key:
+            client = GeminiClient(
+                api_key=settings.llm_api_key,
+                base_url=settings.llm_base_url,
+                model=settings.llm_model,
+                rpm=settings.llm_rpm,
+                timeout_s=settings.llm_timeout_s,
+                reasoning_effort=settings.llm_reasoning_effort,
+            )
+            state.enable_llm(client)
+            state.spawn(client.resolve_model())
+        yield
+        if state.llm is not None:
+            await state.llm.aclose()
+
+    app = FastAPI(title="Vera", version=__version__, lifespan=lifespan)
     app.state.bot = state
 
     @app.exception_handler(RequestValidationError)
@@ -95,7 +131,7 @@ def create_app() -> FastAPI:
         return {
             "team_name": settings.team_name,
             "team_members": list(settings.team_members),
-            "model": settings.model if settings.use_llm else "rules+templates",
+            "model": state.llm.model if state.llm else "rules+templates",
             "approach": (
                 "Rule-based reply router (auto-reply, intent, opt-out, off-topic) plus a "
                 "per-trigger-kind composer: LLM with structured output over a verified fact "
@@ -123,6 +159,8 @@ def create_app() -> FastAPI:
                 status_code=409,
                 content={"accepted": False, "reason": "stale_version", "current_version": current},
             )
+        if body.scope == "trigger" and state.llm is not None:
+            state.spawn(state.ticks.prefetch(body.context_id))
         return {
             "accepted": True,
             "ack_id": state.next_ack(body.context_id, body.version),

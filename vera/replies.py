@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import Any, Awaitable, Callable
 
 from .classify import Classification, Intent, classify
@@ -34,11 +36,26 @@ def is_qualifying(body: str) -> bool:
     return any(p in low for p in QUALIFYING_PHRASES)
 
 
+log = logging.getLogger("vera.replies")
+
+
 class ReplyEngine:
-    def __init__(self, store: ContextStore, book: ConversationBook, llm: LLMResponder | None = None) -> None:
+    def __init__(
+        self, store: ContextStore, book: ConversationBook, llm: LLMResponder | None = None, llm_timeout_s: float = 8.0
+    ) -> None:
         self.store = store
         self.book = book
         self.llm = llm
+        self.llm_timeout_s = llm_timeout_s
+
+    async def _ask_llm(self, conv: Conversation, message: str, cls: Classification) -> dict[str, Any] | None:
+        if self.llm is None:
+            return None
+        try:
+            return await asyncio.wait_for(self.llm(conv, message, cls, self._contexts(conv)), timeout=self.llm_timeout_s)
+        except Exception as exc:  # noqa: BLE001 - any failure falls back to rules/templates
+            log.warning("LLM reply failed for %s: %s", conv.conversation_id, exc)
+            return None
 
     # ------------------------------------------------------------------ entry point
     async def handle(
@@ -153,10 +170,9 @@ class ReplyEngine:
             return await self._commit(conv, message, cls, hi, customer_facing)
 
         # QUESTION / OTHER: open-ended. Try the LLM, fall back to a safe template.
-        if self.llm is not None:
-            llm_result = await self.llm(conv, message, cls, self._contexts(conv))
-            if llm_result:
-                return llm_result
+        llm_result = await self._ask_llm(conv, message, cls)
+        if llm_result:
+            return llm_result
         if customer_facing:
             body = "Thanks for the message! Our team will check and get back to you today."
             return send(body, "none", "Customer question answered by merchant team; no invented details.")
@@ -187,10 +203,9 @@ class ReplyEngine:
             return send(body, "none", "Merchant confirmed; executing and closing the loop with a results promise.")
 
         conv.committed = True
-        if self.llm is not None:
-            llm_result = await self.llm(conv, message, cls, self._contexts(conv))
-            if llm_result and not is_qualifying(llm_result.get("body", "")):
-                return llm_result
+        llm_result = await self._ask_llm(conv, message, cls)
+        if llm_result and not is_qualifying(llm_result.get("body", "")):
+            return llm_result
         deliverable = f"\n\n{conv.plan.deliverable}\n\n" if conv.plan.deliverable else " "
         opener = "Ho gaya! " if hi else "Done — "
         closer = " Bas ek word." if hi else ""

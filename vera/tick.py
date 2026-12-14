@@ -73,6 +73,19 @@ class TickEngine:
                 return False, why
         return True, ""
 
+    async def prefetch(self, trigger_id: str) -> None:
+        """Compose as soon as a trigger arrives so /v1/tick only has to look it up."""
+        ctx = self.contexts(trigger_id)
+        if not ctx or not self.eligible(trigger_id, ctx)[0]:
+            return
+        try:
+            await self.composer.compose(
+                ctx["category"], ctx["merchant"], ctx["trigger"], ctx["customer"], None,
+                cache_key=self.cache_key(trigger_id), timeout_s=120,
+            )
+        except Exception as exc:  # noqa: BLE001 - prefetch is best-effort
+            log.warning("prefetch failed for %s: %s", trigger_id, exc)
+
     async def run(self, now: str | None, available: list[str]) -> list[dict[str, Any]]:
         candidates = []
         seen = set()
