@@ -46,7 +46,8 @@ The reply follows the language the person writes in (English / Hinglish).
 uv venv && uv pip install -r requirements-dev.txt     # or: python -m venv .venv && pip install -r requirements-dev.txt
 cp .env.example .env                                  # add GEMINI_API_KEY (optional)
 uvicorn bot:app --host 0.0.0.0 --port 8080 --env-file .env
-pytest                                                # 53 tests, no network needed
+pytest                                                # no network needed
+python scripts/smoke.py http://localhost:8080         # end-to-end check against a running server
 ```
 
 Get a free key at <https://aistudio.google.com/apikey>. Without one, the bot runs on templates only (`/v1/metadata` reports `rules+templates`).
@@ -56,6 +57,16 @@ Get a free key at <https://aistudio.google.com/apikey>. Without one, the bot run
 ```bash
 python scripts/make_submission.py        # expands the dataset (fixed seed) → submission.jsonl
 ```
+
+### Deploy
+
+The judge needs a public HTTPS URL that stays up for the whole test window.
+
+- **Docker / Railway / Fly.io / Render:**
+  - The `Dockerfile` and `Procfile` start a single uvicorn worker on `$PORT`.
+  - Set `GEMINI_API_KEY` as a secret.
+  - Keep one instance always on (no scale-to-zero), because state is in memory.
+- **Quick tunnel from a laptop:** `cloudflared tunnel --url http://localhost:8080`
 
 ### Library API
 
