@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import importlib.util
 import json
+import logging
 import random
 import sys
 from pathlib import Path
@@ -23,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 from bot import compose_async  # noqa: E402
 from vera.composer import Composer  # noqa: E402
+from vera import templates  # noqa: E402
 from vera.config import settings  # noqa: E402
 from vera.llm import GeminiClient  # noqa: E402
 from vera.prompts import make_rewriter  # noqa: E402
@@ -60,10 +62,10 @@ async def build_lines(data: dict) -> list[dict]:
     if settings.use_llm and settings.llm_api_key:
         client = GeminiClient(
             api_key=settings.llm_api_key, base_url=settings.llm_base_url, model=settings.llm_model,
-            rpm=settings.llm_rpm, timeout_s=settings.llm_timeout_s, reasoning_effort=settings.llm_reasoning_effort,
+            rpm=settings.llm_rpm, timeout_s=20, reasoning_effort=settings.llm_reasoning_effort, retries=4,
         )
         composer.rewriter = make_rewriter(client)
-    lines = []
+    lines, rewritten = [], 0
     try:
         for pair in data["pairs"]:
             trigger = data["triggers"][pair["trigger_id"]]
@@ -72,9 +74,13 @@ async def build_lines(data: dict) -> list[dict]:
             customer = data["customers"].get(pair.get("customer_id")) if pair.get("customer_id") else None
             out = await compose_async(category, merchant, trigger, customer, composer=composer)
             lines.append({"test_id": pair["test_id"], **out})
+            if client is not None and out["body"] != templates.build(category, merchant, trigger, customer).body:
+                rewritten += 1
     finally:
         if client is not None:
             await client.aclose()
+    if client is not None:
+        print(f"Gemini ({client.model}) rewrote {rewritten}/{len(lines)}; the rest kept the verified template")
     return lines
 
 
@@ -83,6 +89,8 @@ def main() -> None:
     parser.add_argument("--out", default=str(ROOT / "submission.jsonl"))
     parser.add_argument("--expanded-dir", default=str(ROOT / "dataset" / "expanded"))
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
     data = expand(Path(args.expanded_dir))
     lines = asyncio.run(build_lines(data))
