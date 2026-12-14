@@ -118,6 +118,17 @@ def create_app(use_llm: bool | None = None) -> FastAPI:
             content={"accepted": False, "reason": reason, "details": str(exc.errors())[:500]},
         )
 
+    @app.get("/", include_in_schema=False)
+    async def root():
+        return {
+            "service": "mpin — Vera merchant-engagement bot",
+            "status": "ok",
+            "endpoints": {
+                "GET": ["/v1/healthz", "/v1/metadata"],
+                "POST": ["/v1/context", "/v1/tick", "/v1/reply", "/v1/teardown"],
+            },
+        }
+
     @app.get("/v1/healthz")
     async def healthz():
         return {

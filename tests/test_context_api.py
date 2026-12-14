@@ -59,3 +59,8 @@ def test_teardown_wipes_state(loaded_client):
     assert loaded_client.post("/v1/teardown").status_code == 200
     counts = loaded_client.get("/v1/healthz").json()["contexts_loaded"]
     assert sum(counts.values()) == 0
+
+
+def test_root_lists_endpoints(client):
+    r = client.get("/")
+    assert r.status_code == 200 and "/v1/tick" in r.json()["endpoints"]["POST"]
