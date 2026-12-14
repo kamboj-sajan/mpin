@@ -1,3 +1,13 @@
+---
+title: mpin Vera bot
+emoji: 💬
+colorFrom: purple
+colorTo: indigo
+sdk: docker
+app_port: 8080
+pinned: false
+---
+
 # mpin — Vera merchant-engagement bot
 
 A Python/FastAPI bot for the magicpin Vera challenge. It takes the four contexts (category, merchant, trigger, optional customer), decides what to send, writes the WhatsApp message, and handles the merchant's or customer's replies.
