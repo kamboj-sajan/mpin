@@ -12,10 +12,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import __version__
+from .composer import Composer
 from .config import settings
 from .conversations import ConversationBook
 from .replies import ReplyEngine
 from .store import SCOPES, ContextStore, PutResult
+from .tick import TickEngine
 
 
 def _utc_now_iso() -> str:
@@ -52,6 +54,8 @@ class BotState:
         self.started = time.time()
         self.store = ContextStore()
         self.book = ConversationBook()
+        self.composer = Composer(timeout_s=settings.llm_timeout_s)
+        self.ticks = TickEngine(self.store, self.book, self.composer, budget_s=settings.request_budget_s)
         self.replies = ReplyEngine(self.store, self.book)
         self._ack = 0
 
@@ -62,6 +66,7 @@ class BotState:
     def reset(self) -> None:
         self.store.clear()
         self.book.clear()
+        self.composer.clear()
 
 
 def create_app() -> FastAPI:
@@ -126,7 +131,7 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/tick")
     async def tick(body: TickRequest):
-        return {"actions": []}
+        return {"actions": await state.ticks.run(body.now, body.available_triggers)}
 
     @app.post("/v1/reply")
     async def reply(body: ReplyRequest):
