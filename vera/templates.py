@@ -614,10 +614,13 @@ def seasonal_perf_dip(f: Facts, p: dict[str, Any]) -> Copy:
     reason = first_sentence(item.get("summary")) if item else ""
     head += " — but that's the season, not you." + (f" {reason}" if reason else "")
     plays = []
-    if item and item.get("actionable"):
-        plays.append(sentence(item["actionable"]))
+    # The digest's "actionable" can read as "pause spend" — advice against the merchant's
+    # growth. Keep their live offer running and put the energy into retention instead.
+    live = f.active_offers[0] if f.active_offers else None
+    if live:
+        plays.append(f"Keep your {live} offer live for the walk-ins who do come.")
     if members:
-        m = f"Meanwhile, protect your {num(members)} members"
+        m = f"The bigger lever right now is retention: your {num(members)} members"
         if churn is not None and peer_churn is not None:
             m += f" (churn is {pct(churn)}/month vs {pct(peer_churn)} peer average)"
         plays.append(m + ".")
