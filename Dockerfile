@@ -12,4 +12,4 @@ COPY vera ./vera
 # State lives in memory: keep a single worker.
 ENV PORT=8080
 EXPOSE 8080
-CMD ["sh", "-c", "uvicorn bot:app --host 0.0.0.0 --port ${PORT} --workers 1"]
+CMD ["python", "bot.py"]

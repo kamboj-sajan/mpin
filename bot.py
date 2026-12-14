@@ -62,3 +62,12 @@ def compose(
 ) -> dict[str, Any]:
     """Deterministic for the same inputs; completes well under 30s."""
     return asyncio.run(compose_async(category, merchant, trigger, customer))
+
+
+if __name__ == "__main__":
+    # `python bot.py` — reads PORT itself, so no shell is needed to expand it (Railway/Render/Docker).
+    import os
+
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT") or 8080), workers=1)

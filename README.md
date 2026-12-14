@@ -63,7 +63,7 @@ python scripts/make_submission.py        # expands the dataset (fixed seed) → 
 The judge needs a public HTTPS URL that stays up for the whole test window.
 
 - **Docker / Railway / Fly.io / Render:**
-  - The `Dockerfile` (and `railway.toml` on Railway) start a single uvicorn worker on `$PORT`.
+  - The `Dockerfile` and `railway.toml` run `python bot.py`, which serves one worker on `$PORT`.
   - Set `GEMINI_API_KEY` as a secret.
   - Keep one instance always on (no scale-to-zero), because state is in memory.
 - **Quick tunnel from a laptop:** `cloudflared tunnel --url http://localhost:8080`

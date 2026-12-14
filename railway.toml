@@ -3,8 +3,8 @@ builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
 
 [deploy]
-# Wrapped in a shell so $PORT expands (Railway runs start commands without one).
-startCommand = "/bin/sh -c 'uvicorn bot:app --host 0.0.0.0 --port ${PORT:-8080} --workers 1'"
+# bot.py reads $PORT itself, so the command needs no shell expansion.
+startCommand = "python bot.py"
 # State lives in memory: exactly one always-on instance.
 numReplicas = 1
 sleepApplication = false
