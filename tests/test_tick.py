@@ -83,3 +83,20 @@ def test_validator_flags_urls_and_taboo(dataset):
     assert "contains a URL" in check("See https://x.com", cat)
     assert any("taboo" in i for i in check("Guaranteed results!", cat))
     assert any("number not found" in i for i in check("Your 9,999 patients", cat, allowed_numbers={"540"}))
+
+
+def test_template_params_survive_abbreviations(loaded_client):
+    action = tick(loaded_client, ["trg_001_research_digest_dentists"])[0]
+    lead, hook, close = action["template_params"]
+    assert lead == "Dr. Meera"
+    assert not hook.startswith("Meera,")  # "Dr." must not end a sentence
+    assert close.endswith("kar dijiye.") or "YES" in close
+
+
+def test_hinglish_commit_reads_cleanly(loaded_client):
+    action = tick(loaded_client, ["trg_001_research_digest_dentists"])[0]
+    r = loaded_client.post("/v1/reply", json={
+        "conversation_id": action["conversation_id"], "merchant_id": action["merchant_id"],
+        "from_role": "merchant", "message": "haan bhej do", "received_at": "2026-04-26T10:45:00Z", "turn_number": 2,
+    }).json()
+    assert r["body"].startswith("Ho gaya! ") and r["body"][len("Ho gaya! ")].isupper(), r["body"]

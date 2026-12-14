@@ -209,7 +209,10 @@ class ReplyEngine:
         deliverable = f"\n\n{conv.plan.deliverable}\n\n" if conv.plan.deliverable else " "
         opener = "Ho gaya! " if hi else "Done — "
         closer = " Bas ek word." if hi else ""
-        body = f"{opener}{conv.plan.commit_action} now.{deliverable}Reply CONFIRM and I'll {conv.plan.confirm_what}.{closer}"
+        action = conv.plan.commit_action
+        if hi and action:
+            action = action[0].upper() + action[1:]
+        body = f"{opener}{action} now.{deliverable}Reply CONFIRM and I'll {conv.plan.confirm_what}.{closer}"
         return send(
             body.replace("  ", " ").strip(),
             "binary_confirm_cancel",

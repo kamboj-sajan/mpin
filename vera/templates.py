@@ -943,6 +943,20 @@ CUSTOMER_BUILDERS: dict[str, Callable[[Facts, dict[str, Any]], Copy]] = {
 }
 
 
+_ABBREV = re.compile(r"(?:^|\s)(?:Dr|Mr|Mrs|Ms|vs|p|No|St)\.$", re.IGNORECASE)
+
+
+def split_sentences(text: str) -> list[str]:
+    """Sentence split that doesn't break after "Dr." / "vs." / "p.14"-style abbreviations."""
+    out: list[str] = []
+    for part in re.split(r"(?<=[.!?])\s+", text.replace("\n", " ").strip()):
+        if out and _ABBREV.search(out[-1]):
+            out[-1] = f"{out[-1]} {part}"
+        else:
+            out.append(part)
+    return [p for p in out if p] or [text]
+
+
 def build(
     category: dict[str, Any],
     merchant: dict[str, Any],
@@ -967,7 +981,7 @@ def build(
         lead = f.salutation
 
     body = clean(copy.body)
-    sentences = re.split(r"(?<=[.!?])\s+", body.replace("\n", " "))
+    sentences = split_sentences(body)
     hook = sentences[1] if len(sentences) > 2 else sentences[0]
     merchant_id = merchant.get("merchant_id") or trigger.get("merchant_id", "")
     customer_id = (customer or {}).get("customer_id") or trigger.get("customer_id")
