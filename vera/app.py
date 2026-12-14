@@ -13,6 +13,8 @@ from pydantic import BaseModel, Field
 
 from . import __version__
 from .config import settings
+from .conversations import ConversationBook
+from .replies import ReplyEngine
 from .store import SCOPES, ContextStore, PutResult
 
 
@@ -49,6 +51,8 @@ class BotState:
     def __init__(self) -> None:
         self.started = time.time()
         self.store = ContextStore()
+        self.book = ConversationBook()
+        self.replies = ReplyEngine(self.store, self.book)
         self._ack = 0
 
     def next_ack(self, context_id: str, version: int) -> str:
@@ -57,6 +61,7 @@ class BotState:
 
     def reset(self) -> None:
         self.store.clear()
+        self.book.clear()
 
 
 def create_app() -> FastAPI:
@@ -125,7 +130,13 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/reply")
     async def reply(body: ReplyRequest):
-        return {"action": "wait", "wait_seconds": 1800, "rationale": "Reply handling not wired yet."}
+        return await state.replies.handle(
+            body.conversation_id,
+            body.message,
+            merchant_id=body.merchant_id,
+            customer_id=body.customer_id,
+            from_role=body.from_role,
+        )
 
     @app.post("/v1/teardown")
     async def teardown():
